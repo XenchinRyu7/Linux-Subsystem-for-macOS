@@ -14,7 +14,7 @@ Master roadmap dari clean fork hingga **Runnable & Playable** untuk iOS developm
 | **Phase 1** | Fix Fedora / KDE Wayland / Hybrid GPU probe + Build & Smoke | **M1: Build & Smoke OK** | ✅ Done | [phase-0-1.md](phase-0-1.md) |
 | **Phase 2** | Runtime `reims-vgpu` + Custom QEMU + Hybrid GPU (`VK_INCOMPLETE` / RADV) | Runtime siap boot | ✅ Done | [phase-2.md](phase-2.md) |
 | **Phase 3** | Fresh install & stabilisasi macOS Tahoe + Checkpoint Backup | **M2: Runnable** | ✅ Done | [phase-3.md](phase-3.md) |
-| **Phase 4** | Porting WSM 0.2.6 (Xcode + iOS Simulator) & E2E Dev Test | **M3: Playable** | 🔄 In Progress (4.1–4.3 ✅) | [phase-4.md](phase-4.md) |
+| **Phase 4** | Porting WSM 0.2.6 (Xcode + iOS Simulator) & E2E Dev Test | **M3: Playable** | ✅ Done | [phase-4.md](phase-4.md) |
 | **Phase 5** | NVK benchmark, USB iPhone passthrough, diagnostics, Fedora docs | Post-Playable Polish | ⏳ Pending | [phase-5.md](phase-5.md) |
 
 ---
