@@ -829,6 +829,19 @@ struct Daemon{
        lsm::proto::MsgType::LaunchApp,payload.data(),
        static_cast<uint32_t>(payload.size()));
  }
+ void prepare_xcode_first_launch(){
+   // Ported from WSM 0.2.6 WindowStreamer::launch_app: Xcode's first launch
+   // (and after each update) installs system components and asks for an admin
+   // password dialog. The LSM guest account has passwordless sudo, so finish
+   // it silently over SSH (~0.2 s when already done; ~30 s once) before opening.
+   add_hostfwds();
+   std::string out;
+   int rc=guest_ssh_exec(
+     "xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 || "
+     "{ sudo -n xcodebuild -license accept; sudo -n xcodebuild -runFirstLaunch; } >/dev/null 2>&1",
+     &out);
+   if(rc!=0)daemon_log("xcode first-launch check rc="+std::to_string(rc)+(out.empty()?"":": "+out));
+ }
  bool launch_app(const std::string& id,std::string& err,std::string& hint){
    lsm::runtime::AppBundleInfo info;bool found=false;
    {std::lock_guard<std::mutex> lk(mu);apps.load();found=apps.find(id,info);}
@@ -845,7 +858,17 @@ struct Daemon{
    // across VM restarts, so the old check sent the launch into the void
    // after a VM stop (measured 2026-12-08: sent, no window, agent
    // connected later with nothing opened).
-   if(bridge.agent_ready()&&send_launch_app(info))return true;
+   if(bridge.agent_ready()){
+     if(info.id=="com.apple.dt.Xcode"){
+       hint="Preparing Xcode components if needed, then opening Xcode.";
+       std::thread([this,info]{
+         prepare_xcode_first_launch();
+         if(!send_launch_app(info))daemon_log("launch_app: failed to send "+info.id+" after Xcode first-launch prep");
+       }).detach();
+       return true;
+     }
+     if(send_launch_app(info))return true;
+   }
 
    bool running=show_running(vm_show(cfg.name));
    if(!running){
@@ -879,9 +902,12 @@ struct Daemon{
      while(std::chrono::steady_clock::now()<deadline){
        if(settings.display_mode=="window")ensure_compositor();
        add_hostfwds();
-       if(bridge.agent_ready()&&send_launch_app(info)){
-         daemon_log("launch_app: sent "+info.id+" after guest agent connected");
-         return;
+       if(bridge.agent_ready()){
+         if(info.id=="com.apple.dt.Xcode")prepare_xcode_first_launch();
+         if(send_launch_app(info)){
+           daemon_log("launch_app: sent "+info.id+" after guest agent connected");
+           return;
+         }
        }
        std::this_thread::sleep_for(std::chrono::seconds(2));
      }
