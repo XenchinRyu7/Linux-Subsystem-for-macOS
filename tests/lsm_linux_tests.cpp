@@ -126,6 +126,15 @@ int main(){
  auto host=lsm::core::probe_host_system(root.string());
  CHECK(host.logical_cpus>0);CHECK(host.total_ram_bytes>0);
  CHECK(lsm::core::host_report_to_json(host).find("\"kvm\"")!=std::string::npos);
+ // Vulkan device selection override & caller-env preservation
+ {setenv("LSM_VULKAN_DEVICE","10de:25a5!",1);
+  CHECK(lsm::core::resolve_vulkan_device_select()=="10de:25a5!");
+  setenv("LSM_VULKAN_DEVICE","auto",1);
+  CHECK(lsm::core::resolve_vulkan_device_select().empty());
+  unsetenv("LSM_VULKAN_DEVICE");
+  setenv("MESA_VK_DEVICE_SELECT","1002:1638",1);
+  CHECK(lsm::core::resolve_vulkan_device_select().empty());
+  unsetenv("MESA_VK_DEVICE_SELECT");}
  // QMP fake server
  fs::path sock=root/"qmp.sock";
  std::thread server([sock]{

@@ -257,6 +257,16 @@ struct Daemon{
     cfg.opencore_disk=vd+"/opencore.qcow2";cfg.system_disk=vd+"/disk.qcow2";cfg.qmp_socket=vd+"/qmp.sock";
     cfg.qemu_binary=root+"/runtime/reims-ctl/qemu/current/bin/qemu-system-x86_64";
     cfg.reims_rom_path=root+"/runtime/reims-ctl/prebuilt/ReimsGraphics-4da5fbb5f7090a4f.rom";
+    {std::error_code ec;fs::path prebuilt=fs::path(root)/"runtime"/"reims-ctl"/"prebuilt";
+     std::vector<std::string> roms;
+     if(fs::is_directory(prebuilt,ec)){
+       for(auto& e:fs::directory_iterator(prebuilt,ec)){
+         std::string fn=e.path().filename().string();
+         if(fn.rfind("ReimsGraphics-",0)==0&&e.path().extension()==".rom")roms.push_back(e.path().string());
+       }
+     }
+     std::sort(roms.begin(),roms.end());
+     if(!roms.empty())cfg.reims_rom_path=roms.front();}
     cfg.shared_dir=root+"/fs";cfg.log_dir=root+"/logs";}
    auto env=[&](const char* k,std::string& dst){const char*v=std::getenv(k);if(v&&*v)dst=v;};
    env("LSM_QEMU_BINARY",cfg.qemu_binary);env("LSM_SYSTEM_DISK",cfg.system_disk);env("LSM_OPENCORE_DISK",cfg.opencore_disk);
