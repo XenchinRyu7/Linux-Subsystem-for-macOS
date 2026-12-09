@@ -38,9 +38,9 @@
 namespace fs=std::filesystem;
 namespace {
 fs::path exe_dir(){char buf[4096]{};ssize_t n=::readlink("/proc/self/exe",buf,sizeof(buf)-1);if(n<=0)return fs::current_path();return fs::path(std::string(buf,static_cast<size_t>(n))).parent_path();}
-std::string http_request(const std::string& method,const std::string& path,const std::string& body=""){
+std::string http_request(const std::string& method,const std::string& path,const std::string& body="",int timeout_sec=5){
  int s=::socket(AF_INET,SOCK_STREAM,0);if(s<0)return {};
- timeval tv{5,0};setsockopt(s,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv));setsockopt(s,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv));
+ timeval tv{timeout_sec,0};setsockopt(s,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv));setsockopt(s,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv));
  sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(static_cast<uint16_t>(lsm::core::resolve_manager_port()));a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
  if(::connect(s,reinterpret_cast<sockaddr*>(&a),sizeof(a))!=0){::close(s);return {};}
  std::string req=method+" "+path+" HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: "+std::to_string(body.size())+"\r\nConnection: close\r\n\r\n"+body;
@@ -447,7 +447,7 @@ int main(int argc,char** argv){
  }
  if(cmd=="sim-tune"){
    if(!ensure_daemon()){std::cerr<<"lsmd could not be started\n";return 1;}
-   std::string resp=http_request("POST","/api/guest/sim-tune","");
+   std::string resp=http_request("POST","/api/guest/sim-tune","",300);
    std::cout<<resp<<"\n";
    return resp.find("\"ok\":true")!=std::string::npos?0:1;
  }
