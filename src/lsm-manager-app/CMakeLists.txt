@@ -13,6 +13,7 @@ else()
         message(FATAL_ERROR
             "Qt6 Widgets/WebEngine not found, so the LsmManager desktop app "
             "cannot be built. Install Qt6 (Arch: qt6-base qt6-webengine; "
+            "Fedora: qt6-qtbase-devel qt6-qtwebengine-devel; "
             "Debian/Ubuntu: qt6-base-dev libqt6webenginewidgets6-dev) and "
             "re-run, or configure with -DLSM_REQUIRE_MANAGER=OFF for an "
             "explicit CLI-only build without the Manager.")

@@ -191,7 +191,8 @@ if [ "$MANAGER_OK" = 1 ]; then
   echo "Manager: $PREFIX/bin/LsmManager"
 else
   echo "Manager: NOT INSTALLED (Qt6 Widgets/WebEngine required;" >&2
-  echo "         Arch: qt6-base qt6-webengine; Debian/Ubuntu: qt6-base-dev libqt6webenginewidgets6-dev)" >&2
+  echo "         Arch: qt6-base qt6-webengine; Fedora: qt6-qtbase-devel qt6-qtwebengine-devel;" >&2
+  echo "         Debian/Ubuntu: qt6-base-dev libqt6webenginewidgets6-dev)" >&2
   if [ "${LSM_ALLOW_NO_MANAGER:-0}" != 1 ]; then
     echo "ERROR: failing because the Manager is missing. Re-run with LSM_ALLOW_NO_MANAGER=1 for an explicit CLI-only install." >&2
     exit 1
