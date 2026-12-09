@@ -191,6 +191,7 @@ struct Daemon{
  std::map<std::string,std::chrono::steady_clock::time_point> usb_retry_after;
  std::mutex usb_mu;
  std::mutex compositor_mu; // serializes ensure_compositor (tick vs HTTP)
+ std::atomic<int64_t> last_sim_tune_ms_{0};
  std::chrono::steady_clock::time_point last_window_seen=std::chrono::steady_clock::now();
  explicit Daemon(std::string r):root(std::move(r)),ui_dir(find_ui_dir(root)),provisioner(root),updater(root),bridge(compositor,clipboard,audio){
    load_settings();build_cfg();load_usb_selection();
@@ -619,6 +620,9 @@ struct Daemon{
    ensure_compositor();
    clipboard.start([this](const std::string& text){bridge.send_frame(lsm::proto::Channel::Clipboard,lsm::proto::MsgType::ClipboardData,text.data(),static_cast<uint32_t>(text.size()));});
    audio.initialize(48000,2);
+   bridge.set_on_window_bundle([this](const std::string& bundle){
+     if(bundle=="com.apple.iphonesimulator")trigger_sim_tune_async();
+   });
    bridge.start("127.0.0.1",cfg.agent_port);
    webdav=std::make_unique<lsm::runtime::WebDavServer>(lsm::core::resolve_webdav_port(),webdav_token());
    if(fs::exists(config_dir()/"share-off"))webdav->set_enabled(false);
@@ -701,6 +705,103 @@ struct Daemon{
    if(vm.status().pid!=0&&!vm.stop_graceful(15000))return false;
    compositor.clear_windows();
    return true;
+ }
+ std::string find_guest_agent_script(const std::string& name) const {
+   std::vector<fs::path> cand;
+   char exe[4096]{}; ssize_t n=::readlink("/proc/self/exe",exe,sizeof(exe)-1);
+   if(n>0){
+     fs::path bin=fs::path(std::string(exe,static_cast<size_t>(n))).parent_path();
+     cand.push_back(bin/".."/"share"/"lsm"/"guest"/name);
+     cand.push_back(bin/".."/".."/"src"/"lsm-guest"/"agent"/name);
+   }
+   cand.push_back(fs::path(root)/"share"/"lsm"/"guest"/name);
+   if(const char* h=std::getenv("HOME");h&&*h)
+     cand.push_back(fs::path(h)/".local"/"share"/"lsm"/"guest"/name);
+   cand.push_back(fs::path(root)/"src"/"lsm-guest"/"agent"/name);
+   cand.push_back(fs::current_path()/"src"/"lsm-guest"/"agent"/name);
+   for(const auto& c:cand){
+     std::error_code ec; auto p=fs::weakly_canonical(c,ec);
+     if(fs::is_regular_file(p,ec))return p.string();
+   }
+   return {};
+ }
+ bool resolve_guest_ssh_target(std::string& target,std::string& key_path,int& port) const {
+   port=cfg.ssh_forward_port;
+   key_path=lsm::runtime::fresh_install_ssh_key_path(root);
+   if(!fs::exists(key_path))key_path.clear();
+   if(const char* env_t=(std::getenv("LSM_GUEST_SSH_TARGET")?std::getenv("LSM_GUEST_SSH_TARGET"):std::getenv("WSM_GUEST_SSH_TARGET"));env_t&&*env_t){
+     target=env_t; return true;
+   }
+   auto hs=lsm::runtime::guest_session_host_status(root,port);
+   if(hs.ssh_target_configured&&!hs.ssh_target.empty()){
+     target=hs.ssh_target; port=hs.ssh_port; return true;
+   }
+   lsm::runtime::FreshInstallState st;
+   if(lsm::runtime::load_fresh_install_state(root,st)&&!st.settings.username.empty()){
+     target=st.settings.username+"@127.0.0.1"; return true;
+   }
+   return false;
+ }
+ int guest_ssh_exec(const std::string& remote_cmd,std::string* out=nullptr) const {
+   std::string target,key; int port=2222;
+   if(!resolve_guest_ssh_target(target,key,port))return 127;
+   std::vector<std::string> a={"ssh","-o","BatchMode=yes","-o","ConnectTimeout=8",
+     "-o","StrictHostKeyChecking=no","-o","UserKnownHostsFile=/dev/null","-o","LogLevel=ERROR",
+     "-p",std::to_string(port)};
+   if(!key.empty()){a.push_back("-i");a.push_back(key);a.push_back("-o");a.push_back("IdentitiesOnly=yes");}
+   a.push_back(target); a.push_back(remote_cmd);
+   return run_argv(a,out);
+ }
+ int guest_scp_to(const std::string& local_path,const std::string& remote_rel,std::string* out=nullptr) const {
+   std::string target,key; int port=2222;
+   if(!resolve_guest_ssh_target(target,key,port))return 127;
+   std::vector<std::string> a={"scp","-q","-o","BatchMode=yes","-o","ConnectTimeout=8",
+     "-o","StrictHostKeyChecking=no","-o","UserKnownHostsFile=/dev/null","-o","LogLevel=ERROR",
+     "-P",std::to_string(port)};
+   if(!key.empty()){a.push_back("-i");a.push_back(key);a.push_back("-o");a.push_back("IdentitiesOnly=yes");}
+   a.push_back(local_path); a.push_back(target+":"+remote_rel);
+   return run_argv(a,out);
+ }
+ bool run_sim_tune_once(std::string& out,std::string& err){
+   build_cfg();
+   std::string script=find_guest_agent_script("lsm-sim-tune.sh");
+   if(script.empty()){err="lsm-sim-tune.sh is not installed; rebuild/reinstall LSM.";return false;}
+   add_hostfwds();
+   std::string mk_out;
+   if(guest_ssh_exec("mkdir -p ~/Library/Caches/LSM",&mk_out)!=0){
+     err="Could not connect to macOS guest over SSH (is macOS running?): "+mk_out;return false;
+   }
+   std::string scp_out;
+   if(guest_scp_to(script,"Library/Caches/LSM/lsm-sim-tune.sh",&scp_out)!=0){
+     err="Could not copy lsm-sim-tune.sh to macOS guest: "+scp_out;return false;
+   }
+   int rc=guest_ssh_exec("zsh ~/Library/Caches/LSM/lsm-sim-tune.sh",&out);
+   if(rc!=0){err="lsm-sim-tune.sh exited with code "+std::to_string(rc)+": "+out;return false;}
+   return true;
+ }
+ void trigger_sim_tune_async(){
+   // Ported from WSM 0.2.6 WindowStreamer::tune_simulators: when an iOS
+   // Simulator window appears, tune booted devices once (and retry every
+   // 30 s while a device is still booting, for up to 15 minutes).
+   auto now_ms=std::chrono::duration_cast<std::chrono::milliseconds>(
+     std::chrono::steady_clock::now().time_since_epoch()).count();
+   int64_t prev=last_sim_tune_ms_.load();
+   if(now_ms-prev<20000)return;
+   if(!last_sim_tune_ms_.compare_exchange_strong(prev,now_ms))return;
+   std::thread([this]{
+     for(int round=0;round<30&&!g_stop;++round){
+       for(int s=0;s<(round?30:5)&&!g_stop;++s)
+         std::this_thread::sleep_for(std::chrono::seconds(1));
+       if(g_stop)return;
+       std::string out,err;
+       if(!run_sim_tune_once(out,err)){
+         daemon_log("sim-tune: "+err);
+         return;
+       }
+       if(!out.empty())daemon_log("sim-tune: "+out);
+       if(out.find("BOOTING")==std::string::npos)return;
+     }
+   }).detach();
  }
  bool verify_guest_session(std::string& err){
    // A connected guest agent runs inside the logged-in Aqua session.
@@ -2420,6 +2521,12 @@ struct Daemon{
    if(method=="POST"&&path=="/api/guest-session/verify"){
      std::string err;
      if(verify_guest_session(err))return ok_json(true,",\"session_ready\":true");
+     code=409;return err_json(err);
+   }
+   if(method=="POST"&&path=="/api/guest/sim-tune"){
+     std::string out,err;
+     if(run_sim_tune_once(out,err))
+       return ok_json(true,",\"output\":\""+esc(out)+"\"");
      code=409;return err_json(err);
    }
    if(path=="/api/windows"||path=="/api/stream/windows"){

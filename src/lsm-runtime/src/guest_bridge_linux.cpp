@@ -201,7 +201,12 @@ void GuestBridge::io_loop(){
        auto nl=full.rfind('\n');
        if(nl!=std::string::npos&&full.find('.',nl)!=std::string::npos){
          title=full.substr(0,nl);identity=full.substr(nl+1);}
-       compositor_.create_or_update_window(d,title,identity);}
+       compositor_.create_or_update_window(d,title,identity);
+       if(!identity.empty()){
+         std::function<void(const std::string&)> cb;
+         {std::lock_guard<std::mutex> lk(bundle_cb_mutex_);cb=on_window_bundle_;}
+         if(cb)cb(identity);
+       }}
    }else if(type==proto::MsgType::WindowDestroyed){
      if(payload.size()>=sizeof(uint64_t)){uint64_t id=0;std::memcpy(&id,payload.data(),sizeof(id));last_frame_ts.erase(id);compositor_.destroy_window(id);}
    }else if(type==proto::MsgType::WindowFrame){

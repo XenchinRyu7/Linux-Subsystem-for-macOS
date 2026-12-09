@@ -179,6 +179,7 @@ void usage(){
   <<"  lsm qmp-type <text>     Type ASCII text through QMP\n"
   <<"  lsm compositor-verify   Show a synthetic rootless X11/Xwayland window briefly\n"
   <<"  lsm audio-verify        Verify PipeWire/PulseAudio PCM output path\n"
+  <<"  lsm sim-tune            Lighten booted iOS Simulator devices (disable blurs & background indexing)\n"
   <<"  lsm bench               Measure X11 frame present latency\n"
   <<"  lsm runtime <args...>   Run the LSM runtime control (doctor/create/start/show/command/...)\n"
   <<"  lsm smbios models       List SMBIOS models for generation\n"
@@ -444,6 +445,12 @@ int main(int argc,char** argv){
    std::vector<float> silence(4800*2,0.0f);bool ok=audio.write_float_pcm(silence.data(),4800);
    std::cout<<"audio device: "<<audio.device_name()<<" write="<<(ok?"ok":"failed")<<"\n";return ok?0:1;
  }
+ if(cmd=="sim-tune"){
+   if(!ensure_daemon()){std::cerr<<"lsmd could not be started\n";return 1;}
+   std::string resp=http_request("POST","/api/guest/sim-tune","");
+   std::cout<<resp<<"\n";
+   return resp.find("\"ok\":true")!=std::string::npos?0:1;
+ }
 
  if(cmd=="runtime"||cmd=="reims"){  // "reims" is a hidden compat alias
    std::string root=lsm::core::resolve_lsm_root();
@@ -454,6 +461,9 @@ int main(int argc,char** argv){
    if(ctl.empty())ctl="reims-ctl";
    ::setenv("XDG_DATA_HOME",(root+"/runtime").c_str(),1);
    ::setenv("XDG_CACHE_HOME",(root+"/cache").c_str(),1);
+   {std::string xcfg=root+"/xdg-config";std::error_code ec;fs::create_directories(xcfg,ec);
+    ::setenv("XDG_CONFIG_HOME",xcfg.c_str(),1);}
+   lsm::core::apply_vulkan_device_env();
    if(const char*home=std::getenv("HOME");home&&*home){
      std::string deps=std::string(home)+"/.local/opt/reims-deps/usr/lib";
      if(::access(deps.c_str(),F_OK)==0){
