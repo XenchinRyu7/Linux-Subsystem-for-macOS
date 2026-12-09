@@ -563,7 +563,11 @@ bool Provisioner::boot_into_recovery(){
        // selection, the interleaved code path never did). Release
        // explicitly, and stop Cmd+R once the picker is up.
        release_cmd_r();
-       if(cx<0.46){
+       // On 1920x1080 with 2-3 OpenCanopy entries, the first entry
+       // (Macintosh HD) has selection centroid ~0.43..0.471 (left of
+       // centre 0.50); Recovery sits at >=0.50. Step right whenever the
+       // selection is left of centre (<0.49).
+       if(cx<0.49){
          for(int tries=0;tries<5&&!picker_selected;++tries){
            // send-key first (input-send-event alone never moved
            // the picker selection, Tahoe 2026-12-07); the helper
