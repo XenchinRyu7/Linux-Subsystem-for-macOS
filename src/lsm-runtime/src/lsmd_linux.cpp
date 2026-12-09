@@ -907,7 +907,8 @@ struct Daemon{
  // asks for the macOS Desktop.
  bool desktop_window_set_visible(bool visible){
    // KWin (Wayland) via a one-shot script; X11 tools as fallback.
-   const char* qdbus=has_cmd("qdbus6")?"qdbus6":(has_cmd("qdbus")?"qdbus":nullptr);
+   // Arch ships qdbus6, Fedora ships qdbus-qt6 (qt6-qttools).
+   const char* qdbus=has_cmd("qdbus6")?"qdbus6":(has_cmd("qdbus-qt6")?"qdbus-qt6":(has_cmd("qdbus")?"qdbus":nullptr));
    if(qdbus){
      std::error_code ec;
      fs::path dir=fs::path(root)/"runtime"/"config";
