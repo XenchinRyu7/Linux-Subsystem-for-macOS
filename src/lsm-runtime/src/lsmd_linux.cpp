@@ -2925,8 +2925,11 @@ struct Daemon{
      send_rootless_visible(); // agent restart defaults to visible
      if(tick%15==7)send_guest_performance(); // agent restart re-applies
      apply_cpu_pinning(); // pin new QEMU/reims threads as they appear
-     if(tick%15==14&&bridge.is_connected())
-       desktop_window_set_visible(settings.display_mode=="desktop");
+     // In window mode, periodically re-hide the desktop window in case
+     // QEMU/reims re-mapped it; in desktop mode, never steal KWin focus
+     // or unminimize the window behind the user's back every 30 s.
+     if(tick%15==14&&bridge.is_connected()&&settings.display_mode=="window")
+       desktop_window_set_visible(false);
      if(g_stop)break;
      if(!compositor.list_windows().empty())last_window_seen=std::chrono::steady_clock::now();
      if(settings.idle_shutdown&&vm.status().pid&&compositor.list_windows().empty()&&
