@@ -180,6 +180,7 @@ void usage(){
   <<"  lsm compositor-verify   Show a synthetic rootless X11/Xwayland window briefly\n"
   <<"  lsm audio-verify        Verify PipeWire/PulseAudio PCM output path\n"
   <<"  lsm sim-tune            Lighten booted iOS Simulator devices (disable blurs & background indexing)\n"
+  <<"  lsm app-check <id|path> Diagnose why a macOS app failed to open (crash/arm64/min-os/signature)\n"
   <<"  lsm bench               Measure X11 frame present latency\n"
   <<"  lsm runtime <args...>   Run the LSM runtime control (doctor/create/start/show/command/...)\n"
   <<"  lsm smbios models       List SMBIOS models for generation\n"
@@ -448,6 +449,13 @@ int main(int argc,char** argv){
  if(cmd=="sim-tune"){
    if(!ensure_daemon()){std::cerr<<"lsmd could not be started\n";return 1;}
    std::string resp=http_request("POST","/api/guest/sim-tune","",300);
+   std::cout<<resp<<"\n";
+   return resp.find("\"ok\":true")!=std::string::npos?0:1;
+ }
+ if(cmd=="app-check"){
+   if(argc<3){std::cerr<<"usage: lsm app-check <bundle_id|/Applications/App.app>\n";return 2;}
+   if(!ensure_daemon()){std::cerr<<"lsmd could not be started\n";return 1;}
+   std::string resp=http_request("POST","/api/guest/app-check",argv[2],60);
    std::cout<<resp<<"\n";
    return resp.find("\"ok\":true")!=std::string::npos?0:1;
  }

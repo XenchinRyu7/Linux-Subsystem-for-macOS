@@ -779,6 +779,37 @@ struct Daemon{
    if(rc!=0){err="lsm-sim-tune.sh exited with code "+std::to_string(rc)+": "+out;return false;}
    return true;
  }
+ bool run_app_check_once(const std::string& target,std::string& resolved_path,std::string& out,std::string& err){
+   build_cfg();
+   std::string script=find_guest_agent_script("lsm-app-check.sh");
+   if(script.empty()){err="lsm-app-check.sh is not installed; rebuild/reinstall LSM.";return false;}
+   resolved_path=target;
+   while(!resolved_path.empty()&&(resolved_path.back()=='\r'||resolved_path.back()=='\n'||resolved_path.back()==' '))resolved_path.pop_back();
+   if(resolved_path.empty()){err="app bundle path or bundle id is required.";return false;}
+   if(resolved_path[0]!='/'){
+     for(const auto& a:apps.list()){
+       if(a.id==resolved_path||a.name==resolved_path){
+         if(!a.bundle_path.empty()){resolved_path=a.bundle_path;break;}
+       }
+     }
+   }
+   add_hostfwds();
+   std::string mk_out;
+   if(guest_ssh_exec("mkdir -p ~/Library/Caches/LSM",&mk_out)!=0){
+     err="Could not connect to macOS guest over SSH (is macOS running?): "+mk_out;return false;
+   }
+   std::string scp_out;
+   if(guest_scp_to(script,"Library/Caches/LSM/lsm-app-check.sh",&scp_out)!=0){
+     err="Could not copy lsm-app-check.sh to macOS guest: "+scp_out;return false;
+   }
+   std::string quoted="'";
+   for(char c:resolved_path){if(c=='\'')quoted+="'\\''";else quoted+=c;}
+   quoted+="'";
+   int rc=guest_ssh_exec("zsh ~/Library/Caches/LSM/lsm-app-check.sh "+quoted,&out);
+   while(!out.empty()&&(out.back()=='\r'||out.back()=='\n'))out.pop_back();
+   if(rc!=0){err="lsm-app-check.sh exited with code "+std::to_string(rc)+": "+out;return false;}
+   return true;
+ }
  void trigger_sim_tune_async(){
    // Ported from WSM 0.2.6 WindowStreamer::tune_simulators: when an iOS
    // Simulator window appears, tune booted devices once (and retry every
@@ -2553,6 +2584,19 @@ struct Daemon{
      std::string out,err;
      if(run_sim_tune_once(out,err))
        return ok_json(true,",\"output\":\""+esc(out)+"\"");
+     code=409;return err_json(err);
+   }
+   if(method=="POST"&&path=="/api/guest/app-check"){
+     std::string target=body;
+     if(!target.empty()&&target[0]=='{'){
+       std::string v=json_string(target,"app");
+       if(v.empty())v=json_string(target,"id");
+       if(v.empty())v=json_string(target,"path");
+       target=v;
+     }
+     std::string resolved,out,err;
+     if(run_app_check_once(target,resolved,out,err))
+       return ok_json(true,",\"app\":\""+esc(resolved)+"\",\"output\":\""+esc(out)+"\"");
      code=409;return err_json(err);
    }
    if(path=="/api/windows"||path=="/api/stream/windows"){
