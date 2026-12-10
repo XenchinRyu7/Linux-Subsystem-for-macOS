@@ -1,0 +1,89 @@
+name: LSM Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v0.3.30)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lsm-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-linux:
+    name: Build and Publish Linux Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Install build dependencies (including Qt6)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build \
+            qt6-base-dev qt6-webengine-dev
+
+      - name: Configure Release build
+        run: cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build native targets
+        run: cmake --build build/release --parallel
+
+      - name: Verify binaries exist
+        run: |
+          for bin in lsm lsmd lsmlaunch LsmManager; do
+            test -x "build/release/bin/${bin}" || { echo "Missing binary: ${bin}"; exit 1; }
+          done
+
+      - name: Run tests
+        run: ctest --test-dir build/release --output-on-failure
+
+      - name: Stage and package tarball
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          PKG="lsm-${TAG}-linux-x86_64"
+          mkdir -p "stage/${PKG}" dist
+          cmake --install build/release --prefix "stage/${PKG}"
+          cp LICENSE NOTICE THIRD_PARTY_NOTICES.md README.md install.sh "stage/${PKG}/"
+          mkdir -p "stage/${PKG}/docs"
+          cp docs/FEDORA.md docs/LINUX.md docs/PERFORMANCE.md docs/WIRELESS.md "stage/${PKG}/docs/" 2>/dev/null || true
+          tar -C stage -czf "dist/${PKG}.tar.gz" "${PKG}"
+          (cd dist && sha256sum "${PKG}.tar.gz" > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "LSM ${TAG}" \
+              --generate-notes
+          fi
