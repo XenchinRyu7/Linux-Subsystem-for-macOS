@@ -949,7 +949,10 @@ bool RootlessCompositor::present_bgra_frame(uint64_t window_id, uint32_t width, 
                                             uint32_t stride, const uint8_t* bgra_pixels,
                                             uint32_t dirty_x, uint32_t dirty_y,
                                             uint32_t dirty_w, uint32_t dirty_h,
-                                            bool /*dirty_payload*/) {
+                                            bool /*dirty_payload*/,
+                                            bool /*count_frame*/,
+                                            bool /*defer_present*/,
+                                            bool /*full_frame*/) {
     if (!bgra_pixels || width == 0 || height == 0) return false;
     std::lock_guard<std::recursive_mutex> lock(impl_->mutex);
     auto it = impl_->windows.find(window_id);
