@@ -156,10 +156,16 @@ struct X11Clipboard {
 struct ClipboardBridge::Impl{
  X11Clipboard x11;
  TextCallback cb; std::atomic<bool> running{false}; std::thread th; mutable std::mutex mu; std::string last;
+ static const char* find_qdbus(){
+   if(has_cmd("qdbus6"))return "qdbus6";
+   if(has_cmd("qdbus-qt6"))return "qdbus-qt6";
+   if(has_cmd("qdbus"))return "qdbus";
+   return nullptr;
+ }
  std::string read_host() const {
    std::string out;
    if(std::getenv("WAYLAND_DISPLAY")&&has_cmd("wl-paste")&&run_capture({"wl-paste","--no-newline"},out))return out;
-   if(std::getenv("DBUS_SESSION_BUS_ADDRESS")&&has_cmd("qdbus6")&&run_capture({"qdbus6","org.kde.klipper","/klipper","getClipboardContents"},out)){while(!out.empty()&&(out.back()=='\n'||out.back()=='\r'))out.pop_back();return out;}
+   if(const char* qdbus=find_qdbus();std::getenv("DBUS_SESSION_BUS_ADDRESS")&&qdbus&&run_capture({qdbus,"org.kde.klipper","/klipper","getClipboardContents"},out)){while(!out.empty()&&(out.back()=='\n'||out.back()=='\r'))out.pop_back();return out;}
    if(std::getenv("DISPLAY")&&has_cmd("xclip")&&run_capture({"xclip","-selection","clipboard","-o"},out))return out;
    if(std::getenv("DISPLAY")&&has_cmd("xsel")&&run_capture({"xsel","--clipboard","--output"},out))return out;
    if(const_cast<X11Clipboard&>(x11).read(out))return out;
@@ -168,7 +174,7 @@ struct ClipboardBridge::Impl{
  bool write_host(const std::string& text){
    bool ok=false;
    if(std::getenv("WAYLAND_DISPLAY")&&has_cmd("wl-copy"))ok=run_stdin({"wl-copy"},text);
-   if(!ok&&std::getenv("DBUS_SESSION_BUS_ADDRESS")&&has_cmd("qdbus6")){std::string ignored;ok=run_capture({"qdbus6","org.kde.klipper","/klipper","setClipboardContents",text},ignored);}
+   if(const char* qdbus=find_qdbus();!ok&&std::getenv("DBUS_SESSION_BUS_ADDRESS")&&qdbus){std::string ignored;ok=run_capture({qdbus,"org.kde.klipper","/klipper","setClipboardContents",text},ignored);}
    else if(std::getenv("DISPLAY")&&has_cmd("xclip"))ok=run_stdin({"xclip","-selection","clipboard","-i"},text);
    else if(std::getenv("DISPLAY")&&has_cmd("xsel"))ok=run_stdin({"xsel","--clipboard","--input"},text);
    if(!ok)ok=x11.write(text);

@@ -68,8 +68,8 @@ else
   mkdir -p "$PREFIX/share/lsm/patches"
   cp "$SRC_DIR"/packaging/linux/patches/*.patch "$PREFIX/share/lsm/patches/"
   chmod +x "$PREFIX/share/lsm/install-user.sh" "$PREFIX/share/lsm/agent-iso.sh" "$PREFIX/share/lsm/installer.sh" "$PREFIX/share/lsm/install-lsm-runtime.sh" "$PREFIX/share/lsm/preserve-settings.sh"
-  cp "$SRC_DIR/src/lsm-guest/agent/lsm-session-policy.sh" "$SRC_DIR/src/lsm-guest/agent/lsm-tcc-grant.sh" "$SRC_DIR/src/lsm-guest/provision/lsm-offline-setup.sh" "$SRC_DIR/src/lsm-guest/provision/lsm-offline-repair.sh" "$SRC_DIR/src/lsm-guest/provision/lsm-stage-installer.sh" "$PREFIX/share/lsm/guest/"
-  chmod +x "$PREFIX/share/lsm/guest/lsm-session-policy.sh" "$PREFIX/share/lsm/guest/lsm-tcc-grant.sh" "$PREFIX/share/lsm/guest/lsm-offline-setup.sh" "$PREFIX/share/lsm/guest/lsm-offline-repair.sh" "$PREFIX/share/lsm/guest/lsm-stage-installer.sh"
+  cp "$SRC_DIR/src/lsm-guest/agent/lsm-session-policy.sh" "$SRC_DIR/src/lsm-guest/agent/lsm-tcc-grant.sh" "$SRC_DIR/src/lsm-guest/agent/lsm-sim-tune.sh" "$SRC_DIR/src/lsm-guest/agent/lsm-app-check.sh" "$SRC_DIR/src/lsm-guest/agent/lsm-trim.sh" "$SRC_DIR/src/lsm-guest/agent/lsm-install.sh" "$SRC_DIR/src/lsm-guest/agent/lsm-shrink.sh" "$SRC_DIR/src/lsm-guest/provision/lsm-offline-setup.sh" "$SRC_DIR/src/lsm-guest/provision/lsm-offline-repair.sh" "$SRC_DIR/src/lsm-guest/provision/lsm-stage-installer.sh" "$PREFIX/share/lsm/guest/"
+  chmod +x "$PREFIX/share/lsm/guest/lsm-session-policy.sh" "$PREFIX/share/lsm/guest/lsm-tcc-grant.sh" "$PREFIX/share/lsm/guest/lsm-sim-tune.sh" "$PREFIX/share/lsm/guest/lsm-app-check.sh" "$PREFIX/share/lsm/guest/lsm-trim.sh" "$PREFIX/share/lsm/guest/lsm-install.sh" "$PREFIX/share/lsm/guest/lsm-shrink.sh" "$PREFIX/share/lsm/guest/lsm-offline-setup.sh" "$PREFIX/share/lsm/guest/lsm-offline-repair.sh" "$PREFIX/share/lsm/guest/lsm-stage-installer.sh"
   cp "$SRC_DIR/src/lsm-guest-agent/lsm_guest_agent.m" "$SRC_DIR/src/lsm-guest-agent/com.lsm.guestagent.plist" "$SRC_DIR/src/lsm-guest-agent/Info.plist" "$SRC_DIR/src/lsm-guest/agent/lsm-session-policy.sh" "$SRC_DIR/src/lsm-guest/agent/lsm-tcc-grant.sh" "$SRC_DIR/src/lsm-guest/provision/lsm-offline-repair.sh" "$PREFIX/share/lsm/guest-agent/"
   cp "$SRC_DIR/src/lsm-manager/lsm.png" "$PREFIX/share/lsm/guest-agent/" 2>/dev/null || true
   cp "$SRC_DIR/src/lsm-guest-agent/install-in-guest-linux.sh" "$PREFIX/share/lsm/guest-agent/"
@@ -191,7 +191,8 @@ if [ "$MANAGER_OK" = 1 ]; then
   echo "Manager: $PREFIX/bin/LsmManager"
 else
   echo "Manager: NOT INSTALLED (Qt6 Widgets/WebEngine required;" >&2
-  echo "         Arch: qt6-base qt6-webengine; Debian/Ubuntu: qt6-base-dev libqt6webenginewidgets6-dev)" >&2
+  echo "         Arch: qt6-base qt6-webengine; Fedora: qt6-qtbase-devel qt6-qtwebengine-devel;" >&2
+  echo "         Debian/Ubuntu: qt6-base-dev libqt6webenginewidgets6-dev)" >&2
   if [ "${LSM_ALLOW_NO_MANAGER:-0}" != 1 ]; then
     echo "ERROR: failing because the Manager is missing. Re-run with LSM_ALLOW_NO_MANAGER=1 for an explicit CLI-only install." >&2
     exit 1

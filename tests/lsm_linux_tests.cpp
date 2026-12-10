@@ -126,6 +126,15 @@ int main(){
  auto host=lsm::core::probe_host_system(root.string());
  CHECK(host.logical_cpus>0);CHECK(host.total_ram_bytes>0);
  CHECK(lsm::core::host_report_to_json(host).find("\"kvm\"")!=std::string::npos);
+ // Vulkan device selection override & caller-env preservation
+ {setenv("LSM_VULKAN_DEVICE","10de:25a5!",1);
+  CHECK(lsm::core::resolve_vulkan_device_select()=="10de:25a5!");
+  setenv("LSM_VULKAN_DEVICE","auto",1);
+  CHECK(lsm::core::resolve_vulkan_device_select().empty());
+  unsetenv("LSM_VULKAN_DEVICE");
+  setenv("MESA_VK_DEVICE_SELECT","1002:1638",1);
+  CHECK(lsm::core::resolve_vulkan_device_select().empty());
+  unsetenv("MESA_VK_DEVICE_SELECT");}
  // QMP fake server
  fs::path sock=root/"qmp.sock";
  std::thread server([sock]{
@@ -728,6 +737,10 @@ int main(){
       CHECK(text.find("/other/root/runtime/reims-ctl/vms/elsewhere")!=std::string::npos);}
      CHECK(missing_reims_runtime_assets(broken_root.string()).empty());
      CHECK(fs::exists(broken_root/"runtime/reims-ctl/qemu/current/bin/qemu-system-x86_64"));
+     // A clean runtime install before the first VM is created has no
+     // prebuilt/ directory yet (reims-ctl materializes it lazily on create).
+     fs::remove_all(broken_root/"runtime/reims-ctl/prebuilt",ec);
+     CHECK(missing_reims_runtime_assets(broken_root.string()).empty());
    }
    // VM deletion: exact confirmation, only the target folder, symlink
    // targets / external disks / other VMs / shared runtime preserved.

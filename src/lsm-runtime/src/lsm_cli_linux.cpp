@@ -38,9 +38,9 @@
 namespace fs=std::filesystem;
 namespace {
 fs::path exe_dir(){char buf[4096]{};ssize_t n=::readlink("/proc/self/exe",buf,sizeof(buf)-1);if(n<=0)return fs::current_path();return fs::path(std::string(buf,static_cast<size_t>(n))).parent_path();}
-std::string http_request(const std::string& method,const std::string& path,const std::string& body=""){
+std::string http_request(const std::string& method,const std::string& path,const std::string& body="",int timeout_sec=5){
  int s=::socket(AF_INET,SOCK_STREAM,0);if(s<0)return {};
- timeval tv{5,0};setsockopt(s,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv));setsockopt(s,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv));
+ timeval tv{timeout_sec,0};setsockopt(s,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv));setsockopt(s,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv));
  sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(static_cast<uint16_t>(lsm::core::resolve_manager_port()));a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
  if(::connect(s,reinterpret_cast<sockaddr*>(&a),sizeof(a))!=0){::close(s);return {};}
  std::string req=method+" "+path+" HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: "+std::to_string(body.size())+"\r\nConnection: close\r\n\r\n"+body;
@@ -179,6 +179,8 @@ void usage(){
   <<"  lsm qmp-type <text>     Type ASCII text through QMP\n"
   <<"  lsm compositor-verify   Show a synthetic rootless X11/Xwayland window briefly\n"
   <<"  lsm audio-verify        Verify PipeWire/PulseAudio PCM output path\n"
+  <<"  lsm sim-tune            Lighten booted iOS Simulator devices (disable blurs & background indexing)\n"
+  <<"  lsm app-check <id|path> Diagnose why a macOS app failed to open (crash/arm64/min-os/signature)\n"
   <<"  lsm bench               Measure X11 frame present latency\n"
   <<"  lsm runtime <args...>   Run the LSM runtime control (doctor/create/start/show/command/...)\n"
   <<"  lsm smbios models       List SMBIOS models for generation\n"
@@ -444,6 +446,19 @@ int main(int argc,char** argv){
    std::vector<float> silence(4800*2,0.0f);bool ok=audio.write_float_pcm(silence.data(),4800);
    std::cout<<"audio device: "<<audio.device_name()<<" write="<<(ok?"ok":"failed")<<"\n";return ok?0:1;
  }
+ if(cmd=="sim-tune"){
+   if(!ensure_daemon()){std::cerr<<"lsmd could not be started\n";return 1;}
+   std::string resp=http_request("POST","/api/guest/sim-tune","",300);
+   std::cout<<resp<<"\n";
+   return resp.find("\"ok\":true")!=std::string::npos?0:1;
+ }
+ if(cmd=="app-check"){
+   if(argc<3){std::cerr<<"usage: lsm app-check <bundle_id|/Applications/App.app>\n";return 2;}
+   if(!ensure_daemon()){std::cerr<<"lsmd could not be started\n";return 1;}
+   std::string resp=http_request("POST","/api/guest/app-check",argv[2],60);
+   std::cout<<resp<<"\n";
+   return resp.find("\"ok\":true")!=std::string::npos?0:1;
+ }
 
  if(cmd=="runtime"||cmd=="reims"){  // "reims" is a hidden compat alias
    std::string root=lsm::core::resolve_lsm_root();
@@ -454,6 +469,9 @@ int main(int argc,char** argv){
    if(ctl.empty())ctl="reims-ctl";
    ::setenv("XDG_DATA_HOME",(root+"/runtime").c_str(),1);
    ::setenv("XDG_CACHE_HOME",(root+"/cache").c_str(),1);
+   {std::string xcfg=root+"/xdg-config";std::error_code ec;fs::create_directories(xcfg,ec);
+    ::setenv("XDG_CONFIG_HOME",xcfg.c_str(),1);}
+   lsm::core::apply_vulkan_device_env();
    if(const char*home=std::getenv("HOME");home&&*home){
      std::string deps=std::string(home)+"/.local/opt/reims-deps/usr/lib";
      if(::access(deps.c_str(),F_OK)==0){

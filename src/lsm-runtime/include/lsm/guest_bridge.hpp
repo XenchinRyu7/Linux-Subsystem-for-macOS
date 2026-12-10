@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -56,6 +57,10 @@ public:
     uint64_t events_sent() const noexcept { return events_tx_.load(); }
 
     bool send_frame(proto::Channel ch, proto::MsgType type, const void* payload, uint32_t size);
+    void set_on_window_bundle(std::function<void(const std::string&)> cb) {
+        std::lock_guard<std::mutex> lk(bundle_cb_mutex_);
+        on_window_bundle_ = std::move(cb);
+    }
 
 private:
     void io_loop();
@@ -87,6 +92,8 @@ private:
 
     mutable std::mutex version_mutex_;
     std::string agent_version_;
+    std::mutex bundle_cb_mutex_;
+    std::function<void(const std::string&)> on_window_bundle_;
     std::mutex send_mutex_;
     uintptr_t sock_ = static_cast<uintptr_t>(~0ULL);
     std::thread thread_;

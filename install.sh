@@ -234,7 +234,8 @@ dialog_message() { # $1 = text, $2 = primary label; rc 0 = primary
 missing_deps() {
   local missing=""
   for c in git curl g++ cmake tar ssh scp ssh-keygen qemu-img mcopy; do command -v "$c" >/dev/null 2>&1 || missing="$missing $c"; done
-  if [ ! -d /usr/include/qt6/QtWidgets ] && ! { command -v pkg-config >/dev/null 2>&1 && pkg-config --exists Qt6Widgets Qt6WebEngineWidgets 2>/dev/null; }; then
+  if ! { [ -d /usr/include/qt6/QtWidgets ] && [ -d /usr/include/qt6/QtWebEngineWidgets ]; } \
+     && ! { command -v pkg-config >/dev/null 2>&1 && pkg-config --exists Qt6Widgets Qt6WebEngineWidgets 2>/dev/null; }; then
     missing="$missing qt6"
   fi
   if ! command -v bsdtar >/dev/null 2>&1 && ! command -v xorriso >/dev/null 2>&1; then
@@ -252,7 +253,7 @@ dep_install_command() {
   elif command -v apt-get >/dev/null 2>&1; then
     echo "$sudo apt-get update && $sudo apt-get install -y git curl g++ cmake ninja-build qt6-base-dev libqt6webenginewidgets6-dev tar openssh-client qemu-utils mtools libarchive-tools libspice-server1 libslirp0 libcacard0 libvulkan1 libx11-6 libxrandr2 libwayland-client0"
   elif command -v dnf >/dev/null 2>&1; then
-    echo "$sudo dnf install -y git curl gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtwebengine-devel tar openssh-clients qemu-img mtools bsdtar spice-server libslirp libcacard vulkan-loader libX11 libXrandr libwayland-client"
+    echo "$sudo dnf install -y git curl gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtwebengine-devel qt6-qttools tar openssh-clients qemu-img mtools bsdtar spice-server libslirp libcacard vulkan-loader libX11 libXrandr libwayland-client wl-clipboard 7zip"
   else
     echo ""
   fi

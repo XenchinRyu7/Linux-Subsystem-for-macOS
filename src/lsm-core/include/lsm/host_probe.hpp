@@ -54,5 +54,14 @@ KvmCapabilities probe_kvm();
 GpuAdapterInfo probe_primary_gpu();
 HostSystemReport probe_host_system(const std::string& lsm_root = lsm::core::resolve_lsm_root() + "");
 std::string host_report_to_json(const HostSystemReport& r);
+#ifndef _WIN32
+// Resolve Vulkan GPU selection for child processes (reims-ctl / QEMU).
+// Honours LSM_VULKAN_DEVICE ("vendor:device[!]" or "auto"), preserves any
+// caller-set MESA_VK_DEVICE_SELECT / DRI_PRIME / VK_LOADER_DEVICE_SELECT,
+// and on hybrid AMD (amdgpu/RADV) + NVIDIA open-source (nouveau/NVK) hosts
+// defaults safely to the active amdgpu device (e.g. "1002:1638!").
+std::string resolve_vulkan_device_select();
+void apply_vulkan_device_env();
+#endif
 
 } // namespace lsm::core

@@ -42,7 +42,7 @@ if(UNIX AND NOT APPLE)
             DESTINATION ${CMAKE_INSTALL_DATADIR}/lsm)
     install(PROGRAMS packaging/linux/install-user.sh packaging/linux/agent-iso.sh packaging/linux/installer.sh packaging/linux/install-lsm-runtime.sh packaging/linux/preserve-settings.sh DESTINATION ${CMAKE_INSTALL_DATADIR}/lsm)
     install(DIRECTORY packaging/linux/patches DESTINATION ${CMAKE_INSTALL_DATADIR}/lsm)
-    install(PROGRAMS src/lsm-guest/agent/lsm-session-policy.sh src/lsm-guest/agent/lsm-tcc-grant.sh src/lsm-guest/provision/lsm-offline-setup.sh src/lsm-guest/provision/lsm-offline-repair.sh src/lsm-guest/provision/lsm-stage-installer.sh DESTINATION ${CMAKE_INSTALL_DATADIR}/lsm/guest)
+    install(PROGRAMS src/lsm-guest/agent/lsm-session-policy.sh src/lsm-guest/agent/lsm-tcc-grant.sh src/lsm-guest/agent/lsm-sim-tune.sh src/lsm-guest/agent/lsm-app-check.sh src/lsm-guest/agent/lsm-trim.sh src/lsm-guest/agent/lsm-install.sh src/lsm-guest/agent/lsm-shrink.sh src/lsm-guest/provision/lsm-offline-setup.sh src/lsm-guest/provision/lsm-offline-repair.sh src/lsm-guest/provision/lsm-stage-installer.sh DESTINATION ${CMAKE_INSTALL_DATADIR}/lsm/guest)
     install(FILES src/lsm-guest-agent/lsm_guest_agent.m
                   src/lsm-guest-agent/com.lsm.guestagent.plist
                   src/lsm-guest-agent/Info.plist

@@ -191,6 +191,7 @@ struct Daemon{
  std::map<std::string,std::chrono::steady_clock::time_point> usb_retry_after;
  std::mutex usb_mu;
  std::mutex compositor_mu; // serializes ensure_compositor (tick vs HTTP)
+ std::atomic<int64_t> last_sim_tune_ms_{0};
  std::chrono::steady_clock::time_point last_window_seen=std::chrono::steady_clock::now();
  explicit Daemon(std::string r):root(std::move(r)),ui_dir(find_ui_dir(root)),provisioner(root),updater(root),bridge(compositor,clipboard,audio){
    load_settings();build_cfg();load_usb_selection();
@@ -257,6 +258,16 @@ struct Daemon{
     cfg.opencore_disk=vd+"/opencore.qcow2";cfg.system_disk=vd+"/disk.qcow2";cfg.qmp_socket=vd+"/qmp.sock";
     cfg.qemu_binary=root+"/runtime/reims-ctl/qemu/current/bin/qemu-system-x86_64";
     cfg.reims_rom_path=root+"/runtime/reims-ctl/prebuilt/ReimsGraphics-4da5fbb5f7090a4f.rom";
+    {std::error_code ec;fs::path prebuilt=fs::path(root)/"runtime"/"reims-ctl"/"prebuilt";
+     std::vector<std::string> roms;
+     if(fs::is_directory(prebuilt,ec)){
+       for(auto& e:fs::directory_iterator(prebuilt,ec)){
+         std::string fn=e.path().filename().string();
+         if(fn.rfind("ReimsGraphics-",0)==0&&e.path().extension()==".rom")roms.push_back(e.path().string());
+       }
+     }
+     std::sort(roms.begin(),roms.end());
+     if(!roms.empty())cfg.reims_rom_path=roms.front();}
     cfg.shared_dir=root+"/fs";cfg.log_dir=root+"/logs";}
    auto env=[&](const char* k,std::string& dst){const char*v=std::getenv(k);if(v&&*v)dst=v;};
    env("LSM_QEMU_BINARY",cfg.qemu_binary);env("LSM_SYSTEM_DISK",cfg.system_disk);env("LSM_OPENCORE_DISK",cfg.opencore_disk);
@@ -609,6 +620,9 @@ struct Daemon{
    ensure_compositor();
    clipboard.start([this](const std::string& text){bridge.send_frame(lsm::proto::Channel::Clipboard,lsm::proto::MsgType::ClipboardData,text.data(),static_cast<uint32_t>(text.size()));});
    audio.initialize(48000,2);
+   bridge.set_on_window_bundle([this](const std::string& bundle){
+     if(bundle=="com.apple.iphonesimulator")trigger_sim_tune_async();
+   });
    bridge.start("127.0.0.1",cfg.agent_port);
    webdav=std::make_unique<lsm::runtime::WebDavServer>(lsm::core::resolve_webdav_port(),webdav_token());
    if(fs::exists(config_dir()/"share-off"))webdav->set_enabled(false);
@@ -692,6 +706,134 @@ struct Daemon{
    compositor.clear_windows();
    return true;
  }
+ std::string find_guest_agent_script(const std::string& name) const {
+   std::vector<fs::path> cand;
+   char exe[4096]{}; ssize_t n=::readlink("/proc/self/exe",exe,sizeof(exe)-1);
+   if(n>0){
+     fs::path bin=fs::path(std::string(exe,static_cast<size_t>(n))).parent_path();
+     cand.push_back(bin/".."/"share"/"lsm"/"guest"/name);
+     cand.push_back(bin/".."/".."/"src"/"lsm-guest"/"agent"/name);
+   }
+   cand.push_back(fs::path(root)/"share"/"lsm"/"guest"/name);
+   if(const char* h=std::getenv("HOME");h&&*h)
+     cand.push_back(fs::path(h)/".local"/"share"/"lsm"/"guest"/name);
+   cand.push_back(fs::path(root)/"src"/"lsm-guest"/"agent"/name);
+   cand.push_back(fs::current_path()/"src"/"lsm-guest"/"agent"/name);
+   for(const auto& c:cand){
+     std::error_code ec; auto p=fs::weakly_canonical(c,ec);
+     if(fs::is_regular_file(p,ec))return p.string();
+   }
+   return {};
+ }
+ bool resolve_guest_ssh_target(std::string& target,std::string& key_path,int& port) const {
+   port=cfg.ssh_forward_port;
+   key_path=lsm::runtime::fresh_install_ssh_key_path(root);
+   if(!fs::exists(key_path))key_path.clear();
+   if(const char* env_t=(std::getenv("LSM_GUEST_SSH_TARGET")?std::getenv("LSM_GUEST_SSH_TARGET"):std::getenv("WSM_GUEST_SSH_TARGET"));env_t&&*env_t){
+     target=env_t; return true;
+   }
+   auto hs=lsm::runtime::guest_session_host_status(root,port);
+   if(hs.ssh_target_configured&&!hs.ssh_target.empty()){
+     target=hs.ssh_target; port=hs.ssh_port; return true;
+   }
+   lsm::runtime::FreshInstallState st;
+   if(lsm::runtime::load_fresh_install_state(root,st)&&!st.settings.username.empty()){
+     target=st.settings.username+"@127.0.0.1"; return true;
+   }
+   return false;
+ }
+ int guest_ssh_exec(const std::string& remote_cmd,std::string* out=nullptr) const {
+   std::string target,key; int port=2222;
+   if(!resolve_guest_ssh_target(target,key,port))return 127;
+   std::vector<std::string> a={"ssh","-o","BatchMode=yes","-o","ConnectTimeout=8",
+     "-o","StrictHostKeyChecking=no","-o","UserKnownHostsFile=/dev/null","-o","LogLevel=ERROR",
+     "-p",std::to_string(port)};
+   if(!key.empty()){a.push_back("-i");a.push_back(key);a.push_back("-o");a.push_back("IdentitiesOnly=yes");}
+   a.push_back(target); a.push_back(remote_cmd);
+   return run_argv(a,out);
+ }
+ int guest_scp_to(const std::string& local_path,const std::string& remote_rel,std::string* out=nullptr) const {
+   std::string target,key; int port=2222;
+   if(!resolve_guest_ssh_target(target,key,port))return 127;
+   std::vector<std::string> a={"scp","-q","-o","BatchMode=yes","-o","ConnectTimeout=8",
+     "-o","StrictHostKeyChecking=no","-o","UserKnownHostsFile=/dev/null","-o","LogLevel=ERROR",
+     "-P",std::to_string(port)};
+   if(!key.empty()){a.push_back("-i");a.push_back(key);a.push_back("-o");a.push_back("IdentitiesOnly=yes");}
+   a.push_back(local_path); a.push_back(target+":"+remote_rel);
+   return run_argv(a,out);
+ }
+ bool run_sim_tune_once(std::string& out,std::string& err){
+   build_cfg();
+   std::string script=find_guest_agent_script("lsm-sim-tune.sh");
+   if(script.empty()){err="lsm-sim-tune.sh is not installed; rebuild/reinstall LSM.";return false;}
+   add_hostfwds();
+   std::string mk_out;
+   if(guest_ssh_exec("mkdir -p ~/Library/Caches/LSM",&mk_out)!=0){
+     err="Could not connect to macOS guest over SSH (is macOS running?): "+mk_out;return false;
+   }
+   std::string scp_out;
+   if(guest_scp_to(script,"Library/Caches/LSM/lsm-sim-tune.sh",&scp_out)!=0){
+     err="Could not copy lsm-sim-tune.sh to macOS guest: "+scp_out;return false;
+   }
+   int rc=guest_ssh_exec("zsh ~/Library/Caches/LSM/lsm-sim-tune.sh",&out);
+   if(rc!=0){err="lsm-sim-tune.sh exited with code "+std::to_string(rc)+": "+out;return false;}
+   return true;
+ }
+ bool run_app_check_once(const std::string& target,std::string& resolved_path,std::string& out,std::string& err){
+   build_cfg();
+   std::string script=find_guest_agent_script("lsm-app-check.sh");
+   if(script.empty()){err="lsm-app-check.sh is not installed; rebuild/reinstall LSM.";return false;}
+   resolved_path=target;
+   while(!resolved_path.empty()&&(resolved_path.back()=='\r'||resolved_path.back()=='\n'||resolved_path.back()==' '))resolved_path.pop_back();
+   if(resolved_path.empty()){err="app bundle path or bundle id is required.";return false;}
+   if(resolved_path[0]!='/'){
+     for(const auto& a:apps.list()){
+       if(a.id==resolved_path||a.name==resolved_path){
+         if(!a.bundle_path.empty()){resolved_path=a.bundle_path;break;}
+       }
+     }
+   }
+   add_hostfwds();
+   std::string mk_out;
+   if(guest_ssh_exec("mkdir -p ~/Library/Caches/LSM",&mk_out)!=0){
+     err="Could not connect to macOS guest over SSH (is macOS running?): "+mk_out;return false;
+   }
+   std::string scp_out;
+   if(guest_scp_to(script,"Library/Caches/LSM/lsm-app-check.sh",&scp_out)!=0){
+     err="Could not copy lsm-app-check.sh to macOS guest: "+scp_out;return false;
+   }
+   std::string quoted="'";
+   for(char c:resolved_path){if(c=='\'')quoted+="'\\''";else quoted+=c;}
+   quoted+="'";
+   int rc=guest_ssh_exec("zsh ~/Library/Caches/LSM/lsm-app-check.sh "+quoted,&out);
+   while(!out.empty()&&(out.back()=='\r'||out.back()=='\n'))out.pop_back();
+   if(rc!=0){err="lsm-app-check.sh exited with code "+std::to_string(rc)+": "+out;return false;}
+   return true;
+ }
+ void trigger_sim_tune_async(){
+   // Ported from WSM 0.2.6 WindowStreamer::tune_simulators: when an iOS
+   // Simulator window appears, tune booted devices once (and retry every
+   // 30 s while a device is still booting, for up to 15 minutes).
+   auto now_ms=std::chrono::duration_cast<std::chrono::milliseconds>(
+     std::chrono::steady_clock::now().time_since_epoch()).count();
+   int64_t prev=last_sim_tune_ms_.load();
+   if(now_ms-prev<20000)return;
+   if(!last_sim_tune_ms_.compare_exchange_strong(prev,now_ms))return;
+   std::thread([this]{
+     for(int round=0;round<30&&!g_stop;++round){
+       for(int s=0;s<(round?30:5)&&!g_stop;++s)
+         std::this_thread::sleep_for(std::chrono::seconds(1));
+       if(g_stop)return;
+       std::string out,err;
+       if(!run_sim_tune_once(out,err)){
+         daemon_log("sim-tune: "+err);
+         return;
+       }
+       if(!out.empty())daemon_log("sim-tune: "+out);
+       if(out.find("BOOTING")==std::string::npos)return;
+     }
+   }).detach();
+ }
  bool verify_guest_session(std::string& err){
    // A connected guest agent runs inside the logged-in Aqua session.
    if(bridge.is_connected())return true;
@@ -718,6 +860,19 @@ struct Daemon{
        lsm::proto::MsgType::LaunchApp,payload.data(),
        static_cast<uint32_t>(payload.size()));
  }
+ void prepare_xcode_first_launch(){
+   // Ported from WSM 0.2.6 WindowStreamer::launch_app: Xcode's first launch
+   // (and after each update) installs system components and asks for an admin
+   // password dialog. The LSM guest account has passwordless sudo, so finish
+   // it silently over SSH (~0.2 s when already done; ~30 s once) before opening.
+   add_hostfwds();
+   std::string out;
+   int rc=guest_ssh_exec(
+     "xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 || "
+     "{ sudo -n xcodebuild -license accept; sudo -n xcodebuild -runFirstLaunch; } >/dev/null 2>&1",
+     &out);
+   if(rc!=0)daemon_log("xcode first-launch check rc="+std::to_string(rc)+(out.empty()?"":": "+out));
+ }
  bool launch_app(const std::string& id,std::string& err,std::string& hint){
    lsm::runtime::AppBundleInfo info;bool found=false;
    {std::lock_guard<std::mutex> lk(mu);apps.load();found=apps.find(id,info);}
@@ -734,7 +889,17 @@ struct Daemon{
    // across VM restarts, so the old check sent the launch into the void
    // after a VM stop (measured 2026-12-08: sent, no window, agent
    // connected later with nothing opened).
-   if(bridge.agent_ready()&&send_launch_app(info))return true;
+   if(bridge.agent_ready()){
+     if(info.id=="com.apple.dt.Xcode"){
+       hint="Preparing Xcode components if needed, then opening Xcode.";
+       std::thread([this,info]{
+         prepare_xcode_first_launch();
+         if(!send_launch_app(info))daemon_log("launch_app: failed to send "+info.id+" after Xcode first-launch prep");
+       }).detach();
+       return true;
+     }
+     if(send_launch_app(info))return true;
+   }
 
    bool running=show_running(vm_show(cfg.name));
    if(!running){
@@ -768,9 +933,12 @@ struct Daemon{
      while(std::chrono::steady_clock::now()<deadline){
        if(settings.display_mode=="window")ensure_compositor();
        add_hostfwds();
-       if(bridge.agent_ready()&&send_launch_app(info)){
-         daemon_log("launch_app: sent "+info.id+" after guest agent connected");
-         return;
+       if(bridge.agent_ready()){
+         if(info.id=="com.apple.dt.Xcode")prepare_xcode_first_launch();
+         if(send_launch_app(info)){
+           daemon_log("launch_app: sent "+info.id+" after guest agent connected");
+           return;
+         }
        }
        std::this_thread::sleep_for(std::chrono::seconds(2));
      }
@@ -907,7 +1075,8 @@ struct Daemon{
  // asks for the macOS Desktop.
  bool desktop_window_set_visible(bool visible){
    // KWin (Wayland) via a one-shot script; X11 tools as fallback.
-   const char* qdbus=has_cmd("qdbus6")?"qdbus6":(has_cmd("qdbus")?"qdbus":nullptr);
+   // Arch ships qdbus6, Fedora ships qdbus-qt6 (qt6-qttools).
+   const char* qdbus=has_cmd("qdbus6")?"qdbus6":(has_cmd("qdbus-qt6")?"qdbus-qt6":(has_cmd("qdbus")?"qdbus":nullptr));
    if(qdbus){
      std::error_code ec;
      fs::path dir=fs::path(root)/"runtime"/"config";
@@ -2411,6 +2580,25 @@ struct Daemon{
      if(verify_guest_session(err))return ok_json(true,",\"session_ready\":true");
      code=409;return err_json(err);
    }
+   if(method=="POST"&&path=="/api/guest/sim-tune"){
+     std::string out,err;
+     if(run_sim_tune_once(out,err))
+       return ok_json(true,",\"output\":\""+esc(out)+"\"");
+     code=409;return err_json(err);
+   }
+   if(method=="POST"&&path=="/api/guest/app-check"){
+     std::string target=body;
+     if(!target.empty()&&target[0]=='{'){
+       std::string v=json_string(target,"app");
+       if(v.empty())v=json_string(target,"id");
+       if(v.empty())v=json_string(target,"path");
+       target=v;
+     }
+     std::string resolved,out,err;
+     if(run_app_check_once(target,resolved,out,err))
+       return ok_json(true,",\"app\":\""+esc(resolved)+"\",\"output\":\""+esc(out)+"\"");
+     code=409;return err_json(err);
+   }
    if(path=="/api/windows"||path=="/api/stream/windows"){
      if(settings.display_mode!="window"||!compositor.windows_visible())return "[]";
      if(!bridge.is_connected()){compositor.clear_windows();return "[]";}
@@ -2914,8 +3102,11 @@ struct Daemon{
      send_rootless_visible(); // agent restart defaults to visible
      if(tick%15==7)send_guest_performance(); // agent restart re-applies
      apply_cpu_pinning(); // pin new QEMU/reims threads as they appear
-     if(tick%15==14&&bridge.is_connected())
-       desktop_window_set_visible(settings.display_mode=="desktop");
+     // In window mode, periodically re-hide the desktop window in case
+     // QEMU/reims re-mapped it; in desktop mode, never steal KWin focus
+     // or unminimize the window behind the user's back every 30 s.
+     if(tick%15==14&&bridge.is_connected()&&settings.display_mode=="window")
+       desktop_window_set_visible(false);
      if(g_stop)break;
      if(!compositor.list_windows().empty())last_window_seen=std::chrono::steady_clock::now();
      if(settings.idle_shutdown&&vm.status().pid&&compositor.list_windows().empty()&&

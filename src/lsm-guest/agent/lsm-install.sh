@@ -58,7 +58,7 @@ fixup_app() {
         sudo "$dev/usr/bin/xcodebuild" -license accept >/dev/null 2>&1
         sudo "$dev/usr/bin/xcodebuild" -runFirstLaunch >&2 2>&1 || true
         sudo /usr/sbin/DevToolsSecurity -enable >/dev/null 2>&1
-        sudo dseditgroup -o edit -a lsm -t user _developer >/dev/null 2>&1
+        sudo dseditgroup -o edit -a "${USER:-$(id -un)}" -t user _developer >/dev/null 2>&1
     fi
     # Register with Launch Services so `open -b <id>` finds it at once.
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$a" >/dev/null 2>&1 &!
@@ -194,7 +194,8 @@ function run(argv) {
 JXA
     # AppKit may hang during a fresh macOS login. A missing icon must not block app registration.
     icon_pid=$!
-    ( sleep 30; kill "$icon_pid" 2>/dev/null ) &
+    # Its own output goes nowhere: a sleep left holding stdout kept SSH open for the full 30 s.
+    ( sleep 30; kill "$icon_pid" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
     icon_watchdog=$!
     wait "$icon_pid" 2>/dev/null || true
     kill "$icon_watchdog" 2>/dev/null || true

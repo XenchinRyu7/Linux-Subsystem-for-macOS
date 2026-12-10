@@ -74,7 +74,7 @@ EOS
   printf '%s\n' "$T/root" > "$T/home/.config/lsm/root.txt"
   : > "$T/root/runtime/reims-ctl/vms/Tahoe/disk.qcow2"
   rm -f "$T/prefix/manager-args"
-  out=$(HOME="$T/home" DISPLAY=:0 PATH="$T/bin:$PATH" LSM_INSTALL_REPO="$T/upstream" \
+  out=$(HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" DISPLAY=:0 PATH="$T/bin:$PATH" LSM_INSTALL_REPO="$T/upstream" \
     "$SCRIPT" --yes --no-gui --prefix "$T/prefix" --src "$T/lsm-src") \
     || fail "existing-VM reinstall failed: $out"
   i=0; while [ ! -f "$T/prefix/manager-args" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
@@ -82,7 +82,7 @@ EOS
   [ "$(cat "$T/prefix/manager-args")" = "" ] \
     || fail "existing VM launched into setup: $(cat "$T/prefix/manager-args")"
   rm "$T/root/runtime/reims-ctl/vms/Tahoe/disk.qcow2" "$T/prefix/manager-args"
-  out=$(HOME="$T/home" DISPLAY=:0 PATH="$T/bin:$PATH" LSM_INSTALL_REPO="$T/upstream" \
+  out=$(HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" DISPLAY=:0 PATH="$T/bin:$PATH" LSM_INSTALL_REPO="$T/upstream" \
     "$SCRIPT" --yes --no-gui --prefix "$T/prefix" --src "$T/lsm-src") \
     || fail "fresh reinstall failed: $out"
   i=0; while [ ! -f "$T/prefix/manager-args" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done

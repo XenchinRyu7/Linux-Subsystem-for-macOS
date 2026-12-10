@@ -109,6 +109,7 @@ int run_capture(const std::vector<std::string>& argv,std::string& out,const std:
      if(::access(deps.c_str(),F_OK)==0){
        const char* old=std::getenv("LD_LIBRARY_PATH");
        ::setenv("LD_LIBRARY_PATH",(deps+(old&&*old?":"+std::string(old):"")).c_str(),1);}}
+   core::apply_vulkan_device_env();
    ::dup2(pipefd[1],STDOUT_FILENO);::dup2(pipefd[1],STDERR_FILENO);int dn=::open("/dev/null",O_RDONLY);if(dn>=0)::dup2(dn,STDIN_FILENO);::close(pipefd[0]);::close(pipefd[1]);
    std::vector<char*> a;for(auto&s:argv)a.push_back(const_cast<char*>(s.c_str()));a.push_back(nullptr);::execvp(a[0],a.data());::_exit(127);}
  ::close(pipefd[1]);char buf[4096];ssize_t n;out.clear();while((n=::read(pipefd[0],buf,sizeof(buf)))>0){out.append(buf,static_cast<size_t>(n));if(out.size()>262144)out.erase(0,out.size()-262144);}
@@ -562,7 +563,11 @@ bool Provisioner::boot_into_recovery(){
        // selection, the interleaved code path never did). Release
        // explicitly, and stop Cmd+R once the picker is up.
        release_cmd_r();
-       if(cx<0.46){
+       // On 1920x1080 with 2-3 OpenCanopy entries, the first entry
+       // (Macintosh HD) has selection centroid ~0.43..0.471 (left of
+       // centre 0.50); Recovery sits at >=0.50. Step right whenever the
+       // selection is left of centre (<0.49).
+       if(cx<0.49){
          for(int tries=0;tries<5&&!picker_selected;++tries){
            // send-key first (input-send-event alone never moved
            // the picker selection, Tahoe 2026-12-07); the helper
@@ -905,6 +910,53 @@ void Provisioner::run(){
  if(reims_argv({"set",vm_,"--extra-args",payload_extra_args(payload)},&out)!=0){
    finish_fail("LSM couldn't attach its setup files to Recovery.","needs-password");return;
  }
+ // Temporarily show the OpenCore picker (ShowPicker=true, Timeout=0) for
+ // the offline-provisioning Recovery boot, matching offline_repair: on
+ // Tahoe, Cmd+R alone repeatedly sails past Recovery into Setup Assistant.
+ // Original values are persisted and restored on every exit path.
+ bool picker_changed=false;bool picker_orig_show=false;int picker_orig_timeout=5;
+ auto restore_picker=[&]{
+   if(!picker_changed||vm_running())return;
+   std::string oc=(fs::path(vm_dir_)/"opencore.qcow2").string();
+   std::string backup,perr;
+   if(opencore_set_picker_qcow2(oc,picker_orig_show,picker_orig_timeout,backup,perr)){
+     picker_changed=false;
+     opencore_picker_state_clear(opencore_picker_state_path(root_,vm_));
+     log("OpenCore picker restored (ShowPicker="+
+         std::string(picker_orig_show?"true":"false")+" Timeout="+
+         std::to_string(picker_orig_timeout)+")");
+   }else{
+     log("OpenCore picker restore FAILED: "+perr);
+   }
+ };
+ {
+   std::string oc=(fs::path(vm_dir_)/"opencore.qcow2").string();
+   std::string perr;
+   if(fs::exists(oc)&&opencore_read_picker_qcow2(oc,picker_orig_show,picker_orig_timeout,perr)){
+     std::string state=opencore_picker_state_path(root_,vm_);
+     if(opencore_picker_is_temporary(picker_orig_show,picker_orig_timeout)){
+       bool saved_show=false;int saved_timeout=5;
+       if(opencore_picker_state_load(state,saved_show,saved_timeout)&&
+          !opencore_picker_is_temporary(saved_show,saved_timeout)){
+         picker_orig_show=saved_show;picker_orig_timeout=saved_timeout;
+       }else{
+         picker_orig_show=false;picker_orig_timeout=5;
+       }
+       picker_changed=true;
+       std::string serr;opencore_picker_state_save(state,picker_orig_show,picker_orig_timeout,serr);
+     }else{
+       std::string serr;opencore_picker_state_save(state,picker_orig_show,picker_orig_timeout,serr);
+       std::string backup;
+       if(opencore_set_picker_qcow2(oc,true,0,backup,perr)){
+         picker_changed=true;
+         log("OpenCore picker temporarily shown (Timeout=0) for fresh-install Recovery entry");
+       }else{
+         opencore_picker_state_clear(state);
+         log("OpenCore picker edit failed, hotkey-only Recovery entry: "+perr);
+       }
+     }
+   }
+ }
  bool offline_ok=false;
  if(boot_into_recovery()){
    offline_ok=guest_shell("P=$(dirname \"$(ls /Volumes/*/lsm-offline-setup.sh | head -1)\") && "
@@ -920,6 +972,8 @@ void Provisioner::run(){
    for(int i=0;i<60&&vm_running();++i)sleep_s(1);
  }
  reims("stop "+vm_+" --force");
+ for(int i=0;i<30&&vm_running();++i)sleep_s(1);
+ restore_picker();
  reims_argv({"set",vm_,"--extra-args",""},&out);
  erase_fresh_install_payload(root_);
  fresh_settings_.wipe_password();

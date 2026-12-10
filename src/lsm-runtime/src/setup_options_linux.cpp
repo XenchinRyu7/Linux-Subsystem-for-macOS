@@ -691,17 +691,6 @@ bool executable_file(const fs::path& p) {
   std::error_code ec;
   return fs::is_regular_file(p, ec) && ::access(p.c_str(), X_OK) == 0;
 }
-bool has_prebuilt_rom(const fs::path& root) {
-  std::error_code ec;
-  fs::path dir = root / "runtime/reims-ctl/prebuilt";
-  for (auto& e : fs::directory_iterator(dir, ec)) {
-    std::string n = e.path().filename().string();
-    if (e.is_regular_file(ec) && n.size() > 4 &&
-        n.compare(n.size() - 4, 4, ".rom") == 0)
-      return true;
-  }
-  return false;
-}
 fs::path expanded_path(const std::string& path) {
   std::string expanded, ignored;
   if (!expand_home(path, expanded, ignored)) expanded = path;
@@ -976,8 +965,9 @@ std::vector<std::string> missing_reims_runtime_assets(
   if (!executable_file(
           r / "runtime/reims-ctl/qemu/current/bin/qemu-system-x86_64"))
     missing.push_back("QEMU");
-  if (!has_prebuilt_rom(r))
-    missing.push_back("prebuilt GPU ROM");
+  // Note: reims-ctl embeds ReimsGraphics.rom in its binary and writes
+  // runtime/reims-ctl/prebuilt/ lazily on first `reims-ctl create`/`start`.
+  // Requiring it here deadlocks clean installs before the first VM is created.
   std::error_code ec;
   if (!fs::is_directory(r / "runtime/reims-ctl/ambrosia", ec))
     missing.push_back("ambrosia firmware");

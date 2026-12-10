@@ -154,6 +154,9 @@ defaults write com.apple.dock autohide-time-modifier -float 0
 defaults write com.apple.dock launchanim -bool false
 defaults write com.apple.dock mineffect -string scale
 sudo pmset -a displaysleep 0 sleep 0 disksleep 0 powernap 0 >/dev/null 2>&1
+# Unified logging back at its default level (it was left at INFO, which keeps diagnosticd busy:
+# ~10 % of a core with the iOS Simulator running; ported from WSM 0.2.6).
+sudo log config --mode "level:default" >/dev/null 2>&1
 # No startup chime when the runtime boots (OpenCore and macOS both honour StartupMute); app
 # sound is unaffected.
 sudo nvram StartupMute=%01 2>/dev/null
@@ -173,6 +176,8 @@ for c in tl tr bl br; do defaults write com.apple.dock wvous-$c-corner -int 1; d
 defaults write com.apple.dock show-recents -bool false
 defaults write com.apple.finder CreateDesktop -bool false # no desktop icons
 defaults write NSGlobalDomain NSQuitAlwaysKeepsWindows -bool false
+# Give every app's "Enter/Exit Full Screen" menu item Control+Command+F (WSM 0.2.6, #156).
+defaults write NSGlobalDomain NSUserKeyEquivalents -dict-add "Enter Full Screen" "@^f" "Exit Full Screen" "@^f"
 # Don't reopen at login the apps that were open at shutdown: they'd pop up on the Windows
 # desktop by themselves. Apps open when the user opens them.
 defaults write com.apple.loginwindow TALLogoutSavesState -bool false

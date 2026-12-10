@@ -1,4 +1,5 @@
 #include "lsm/vm_manager.hpp"
+#include "lsm/host_probe.hpp"
 #include "lsm/qmp_unix.hpp"
 #include <cerrno>
 #include <chrono>
@@ -106,6 +107,7 @@ bool VmManager::start(const VmConfig& cfg,std::string& err){
    if(devnull>=0)::dup2(devnull,STDIN_FILENO);
    if(log>=0){::dup2(log,STDOUT_FILENO);::dup2(log,STDERR_FILENO);}
    ::setenv("REIMS_VGPU_WINDOW",cfg.headless?"0":"1",1);::setenv("REIMS_VGPU_LOG","info",1);
+   apply_vulkan_device_env();
    std::vector<char*> cargv;for(auto&s:argv)cargv.push_back(s.data());cargv.push_back(nullptr);
    ::execvp(cargv[0],cargv.data());
    std::perror("execvp qemu");::_exit(127);
